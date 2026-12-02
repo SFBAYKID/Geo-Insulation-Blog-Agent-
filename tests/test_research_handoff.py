@@ -403,3 +403,32 @@ def test_weekly_fallback_preserves_strikes_and_skips_requeued_topics(tmp_path, m
         fields = api.records[record_id]["fields"]
         assert fields["Status"] == "Proposed"
         assert failure_count(settings, record_id, fields) == 1
+
+
+def test_review_note_goes_through_the_real_lifecycle_writer(tmp_path, monkeypatch):
+    claimed = "2026-12-02T22:45:21.855Z"
+    record = {
+        "id": "recA",
+        "fields": {"Status": "Review", "Claimed at": claimed, "Review notes": "Earlier."},
+    }
+    writes = []
+
+    def handler(request):
+        if request.method == "PATCH":
+            import json
+
+            fields = json.loads(request.content)["fields"]
+            writes.append(fields)
+            record["fields"].update(fields)
+        return httpx.Response(200, json=record)
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    real = research_api.ResearchAPI
+    monkeypatch.setattr(research_lifecycle, "ResearchAPI", lambda settings: real(settings, client))
+    topic = {"research_record_id": "recA", "research_claimed_at": "2026-12-02T22:45:21.855+00:00"}
+    research_lifecycle.add_review_note(config(tmp_path), topic, "Pre-written; queued #1.")
+    assert writes == [{"Status": "Review", "Review notes": "Earlier.\nPre-written; queued #1."}]
+    record["fields"]["Status"] = "Published"
+    with pytest.raises(ValueError, match="status changed"):
+        research_lifecycle.add_review_note(config(tmp_path), topic, "Late note.")
+    assert len(writes) == 1
