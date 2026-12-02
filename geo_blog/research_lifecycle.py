@@ -115,7 +115,8 @@ def add_review_note(settings: Settings, topic: dict[str, Any], text: str) -> Non
         if fields.get("Status") != "Review":
             raise ValueError("Research status changed; reconcile before noting")
         notes = (str(fields.get("Review notes", "")) + "\n" + text.strip()).strip()
-        api.patch(record, {"Review notes": notes})
+        # The API requires a Status on every write; restating Review changes nothing.
+        api.patch(record, {"Status": "Review", "Review notes": notes})
 
 
 def record_decision(
