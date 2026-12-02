@@ -2,4 +2,8 @@
 # Host timezone is UTC. The Python gate selects exactly 09:00 America/Los_Angeles.
 0 16,17 * * 3 cd /opt/geo-blog && /opt/geo-blog/.venv/bin/python -m geo_blog.scheduled_preview --production --env-file /var/lib/geo-blog/agent.env >> /var/lib/geo-blog/storage/scheduled-production.log 2>&1
 # Monday 17:00 UTC (09:00 PST / 10:00 PDT): stage a tested draft for Wednesday.
+# With DRAFT_QUEUE_ENABLED=true this refreshes the oldest queued draft for Wednesday instead.
 0 17 * * 1 cd /opt/geo-blog && /opt/geo-blog/.venv/bin/python -m geo_blog.cli --env-file /var/lib/geo-blog/agent.env weekly --test >> /var/lib/geo-blog/storage/scheduled-draft.log 2>&1
+# Mon, Tue, Thu, Fri 19:00 UTC (11:00 PST / 12:00 PDT): with DRAFT_QUEUE_ENABLED=true, write at most
+# one queued draft while fewer than DRAFT_QUEUE_TARGET are ready. Never publishes; no-op when disabled.
+0 19 * * 1,2,4,5 cd /opt/geo-blog && /opt/geo-blog/.venv/bin/python -m geo_blog.prewrite --env-file /var/lib/geo-blog/agent.env >> /var/lib/geo-blog/storage/prewrite.log 2>&1
