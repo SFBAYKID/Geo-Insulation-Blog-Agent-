@@ -95,6 +95,15 @@ class Store:
                 (json.dumps(payload), draft_id),
             )
 
+    def update_payload(self, draft_id: str, payload: dict[str, Any]) -> None:
+        """Replace a finished, still-reusable draft's payload after a checked refresh."""
+        with self.db() as db:
+            if not db.execute(
+                "UPDATE drafts SET payload=? WHERE id=? AND status IN ('ready','pending','approved')",
+                (json.dumps(payload), draft_id),
+            ).rowcount:
+                raise ValueError("Only a finished, reusable draft can be refreshed")
+
     def claim_delivery(self, draft_id: str, channel: str) -> bool:
         """Atomically mark a ready draft as sending before contacting Slack."""
         with self.db() as db:

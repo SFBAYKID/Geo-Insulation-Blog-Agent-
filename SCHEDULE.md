@@ -35,6 +35,32 @@ New Slack announcements are restricted to weekdays 09:00–17:00 America/Chicago
 Failures, advisory SEO findings and research queue warnings go only to C0B02721MNK.
 Each Wednesday run checks the queue before and after; it warns when approved (Proposed) topics fall to RESEARCH_QUEUE_LOW_THRESHOLD, currently 2.
 
+## Pre-written draft queue (built, not yet enabled)
+
+Chase set this direction on December 2, 2026.
+The blog keeps 6 finished posts ready, and research keeps 6 more topics Proposed.
+Proposed counts as approval; there is no human approval step.
+Everything below is inactive until Chase approves deployment and sets DRAFT_QUEUE_ENABLED=true.
+While it is false, the single-slot schedule above runs unchanged.
+
+| When | Job | Result with DRAFT_QUEUE_ENABLED=true |
+|---|---|---|
+| Mon, Tue, Thu, Fri 19:00 UTC | `python -m geo_blog.prewrite --env-file /var/lib/geo-blog/agent.env` | Writes at most one draft while fewer than DRAFT_QUEUE_TARGET (6) are ready. It uses the normal pipeline and test-channel thread, queues the draft and adds a Review note to its row. It never publishes. |
+| Monday 17:00 UTC | `weekly --test` | Refreshes the oldest ready draft for the coming Wednesday. If the queue is empty, it writes one first. |
+| Wednesday 09:00 Pacific | `scheduled_preview --production` | Publishes the oldest ready draft after refreshing it if main moved. If none is ready, it writes one first. |
+
+Drafts stay in server storage (storage/<draft_id>/) with their checked website preview; the draft_queue table only orders them.
+Queued rows stay at Status Review, with a "Pre-written …; preview …; queued #N, planned for about …" Review note.
+Refresh re-exports the saved article onto current website main with the publish Wednesday as its date.
+It pushes over the draft's own preview branch with an exact --force-with-lease, then re-verifies the Vercel preview and the exact-commit quality checks.
+It makes no model calls and never edits the article text.
+A refresh failure before the push restores the last checked commit.
+A failed draft is parked as needs_fix with a private alert, and the next ready draft is used.
+A draft rejected or failed in its playground thread drops out of the queue, and its slot is refilled.
+The pre-write job keeps one receipt per Pacific date in storage/prewrite and never replays an ambiguous run.
+With the queue enabled, the Wednesday alert reports both counts.
+It fires when ready posts fall below DRAFT_QUEUE_TARGET, when Proposed topics fall below DRAFT_QUEUE_PROPOSED_TARGET (both 6), or when a draft needs a fix.
+
 ## Installation
 
 Install deploy/geo-blog-production.cron only in geo-blog's own crontab, preserving any other Geo entries.

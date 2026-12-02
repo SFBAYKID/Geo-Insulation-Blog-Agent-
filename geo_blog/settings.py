@@ -55,6 +55,10 @@ class Settings(BaseSettings):
     queue_low_threshold: int = Field(default=5, ge=1)
     research_queue_monitor_enabled: bool = False
     research_queue_low_threshold: int = Field(default=2, ge=1)
+    # Pre-written draft queue (Chase, December 2, 2026): 6 finished posts plus 6 Proposed.
+    draft_queue_enabled: bool = False
+    draft_queue_target: int = Field(default=6, ge=1, le=12)
+    draft_queue_proposed_target: int = Field(default=6, ge=1)
     pagespeed_api_key: SecretStr = SecretStr("")
     vercel_automation_bypass_secret: SecretStr = SecretStr("")
     website_source: Path = Path("website-checkout")

@@ -99,6 +99,25 @@ def transition(
         api.patch(record, update)
 
 
+def add_review_note(settings: Settings, topic: dict[str, Any], text: str) -> None:
+    """Append a Review note to this run's own row while it waits in Review."""
+    record = topic.get("research_record_id")
+    if not record:
+        return
+    if not topic.get("research_claimed_at") or not text.strip():
+        raise ValueError("Invalid or unowned research note")
+    with ResearchAPI(settings) as api:
+        fields = api.get(record)["fields"]
+        if not fields.get("Claimed at") or not same_time(
+            fields["Claimed at"], topic["research_claimed_at"]
+        ):
+            raise ValueError("Research claim ownership changed")
+        if fields.get("Status") != "Review":
+            raise ValueError("Research status changed; reconcile before noting")
+        notes = (str(fields.get("Review notes", "")) + "\n" + text.strip()).strip()
+        api.patch(record, {"Review notes": notes})
+
+
 def record_decision(
     settings: Settings, draft: dict[str, Any], status: str, *, note: str = "", url: str = ""
 ) -> None:

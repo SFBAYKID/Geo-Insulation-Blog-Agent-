@@ -9,9 +9,10 @@ from __future__ import annotations
 import fcntl
 import json
 import logging
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from .settings import Settings
 from .store import Store
@@ -43,8 +44,60 @@ def stage_test(settings: Settings, store: Store) -> str | None:
             raise
 
 
+def pacific_today(settings: Settings) -> date:
+    """Today's date in the configured schedule timezone."""
+    return datetime.now(ZoneInfo(settings.timezone)).date()
+
+
+def first_refreshed(
+    settings: Settings, store: Store, draft_ids: list[str], publish_day: str
+) -> str | None:
+    """Refresh queued drafts oldest first; park failures as needs_fix and try the next."""
+    from . import draft_queue
+    from .draft_refresh import refresh
+
+    for draft_id in draft_ids:
+        try:
+            refresh(settings, store, draft_id, publish_day)
+            return draft_id
+        except Exception as exc:
+            draft_queue.mark(store, draft_id, draft_queue.NEEDS_FIX, type(exc).__name__)
+            row = store.get(draft_id) or {}
+            keyword = json.loads(row.get("payload") or "{}").get("topic", {}).get("keyword", "")
+            private_alert(
+                settings,
+                f'The queued blog "{keyword or draft_id}" could not be refreshed for {publish_day} '
+                f"({type(exc).__name__}: {str(exc)[:200]}).\n"
+                "It is parked as needs fix; the next ready post will be used instead.\n"
+                "Ask the blog agent to fix it.",
+            )
+    return None
+
+
+def _stage_queue(settings: Settings, store: Store) -> str | None:
+    """Monday with the draft queue: refresh the post due this Wednesday."""
+    from . import draft_queue
+
+    draft_queue.migrate_staged(settings, store)
+    ready = draft_queue.ready_ids(store)
+    if not ready:
+        from .cli import run_daily
+
+        test_settings = settings.model_copy(update={"basecamp_draft_ready_enabled": False})
+        draft_id = run_daily(test_settings, store, send=True)
+        if not draft_id:
+            return None
+        topic = json.loads((settings.storage_dir / draft_id / "topic.json").read_text())
+        draft_queue.add(store, str(draft_id), str(topic.get("research_record_id") or ""))
+        ready = [str(draft_id)]
+    publish_day = draft_queue.next_wednesday(pacific_today(settings)).isoformat()
+    return first_refreshed(settings, store, ready, publish_day)
+
+
 def _stage_test(settings: Settings, store: Store) -> str | None:
     """Write the next blog and deliver it only in the test channel for owner review."""
+    if settings.draft_queue_enabled:
+        return _stage_queue(settings, store)
     path = staged_path(settings)
     if path.exists():
         staged = json.loads(path.read_text())
@@ -92,7 +145,17 @@ def run_weekly(settings: Settings, store: Store) -> str | None:
             raise ValueError(f"Previous production review is still {state}; resolve it first")
         draft_id = None
         path = staged_path(settings)
-        if path.exists():
+        if settings.draft_queue_enabled:
+            from . import draft_queue
+
+            draft_queue.migrate_staged(settings, store)
+            draft_id = first_refreshed(
+                settings,
+                store,
+                draft_queue.ready_ids(store),
+                pacific_today(settings).isoformat(),
+            )
+        elif path.exists():
             candidate = json.loads(path.read_text())["draft_id"]
             row = store.get(candidate)
             if row and row["status"] in REUSABLE_DRAFT_STATES:
@@ -108,6 +171,11 @@ def run_weekly(settings: Settings, store: Store) -> str | None:
                 "No finished blog was produced: no eligible topic remains; check the service log"
             )
         share(settings, store, draft_id)
+        if settings.draft_queue_enabled:
+            from . import draft_queue
+
+            if draft_queue.get(store, str(draft_id)):
+                draft_queue.mark(store, str(draft_id), draft_queue.ARMED)
         return str(draft_id)
 
 
