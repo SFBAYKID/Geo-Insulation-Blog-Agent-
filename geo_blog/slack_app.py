@@ -154,6 +154,9 @@ def low_queue_notice(
     client: Any = None,
 ) -> Any:
     """Send at most one low-queue notice inside this draft thread."""
+    if settings.draft_queue_enabled:
+        # The Wednesday runway alert covers both counts; research tops up Proposed.
+        return None
     remaining = topic.get("queue_remaining_after_selection")
     if remaining is None or remaining > settings.queue_low_threshold:
         return None
@@ -300,6 +303,26 @@ def review_blocks(draft: dict[str, Any], draft_id: str, *, settings: Settings | 
             ],
         },
     ]
+    if settings is not None and settings.draft_queue_enabled:
+        # Pre-written posts publish automatically on their Wednesday; nothing to approve.
+        blocks = [
+            b for b in blocks if isinstance(b, dict) and b.get("type") not in {"context", "actions"}
+        ]
+        blocks.append(
+            {
+                "type": "context",
+                "elements": [
+                    {
+                        "type": "plain_text",
+                        "text": (
+                            "Pre-written. Nothing to approve: it publishes automatically on its "
+                            "scheduled Wednesday (see its Airtable row). To change something, "
+                            "ask the blog agent before then."
+                        ),
+                    }
+                ],
+            }
+        )
     quality = draft.get("production_lighthouse")
     if quality and quality.get("environment") in {
         "local production build",
