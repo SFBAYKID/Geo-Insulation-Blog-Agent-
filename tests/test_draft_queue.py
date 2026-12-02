@@ -345,3 +345,33 @@ def test_queue_alert_silent_when_both_targets_met(tmp_path):
     finished(tmp_path, store, "a")
     draft_queue.add(store, "a")
     assert research_queue_monitor.queue_notice(s, 2) is None
+
+
+# Test-channel previews
+
+
+def card(settings_arg):
+    from geo_blog.slack_app import review_blocks
+
+    draft = {
+        "front_matter": {"title": "T", "description": "D"},
+        "report": {"word_count": 800},
+        "topic": {"keyword": "k"},
+        "preview_url": "https://x.vercel.app/blog/k/",
+    }
+    return json.dumps(review_blocks(draft, "d1", settings=settings_arg))
+
+
+def test_queued_preview_has_no_approve_buttons(tmp_path):
+    on = card(settings(tmp_path))
+    assert "blog_approve" not in on and "Approve saves" not in on
+    assert "publishes automatically on its scheduled Wednesday" in on
+    off = card(settings(tmp_path, draft_queue_enabled=False))
+    assert "blog_approve" in off and "blog_reject" in off
+
+
+def test_low_topic_notice_is_silent_with_the_queue(tmp_path):
+    from geo_blog.slack_app import low_queue_notice
+
+    topic = {"queue_remaining_after_selection": 0}
+    assert low_queue_notice(settings(tmp_path), Store(tmp_path), "none", topic) is None
